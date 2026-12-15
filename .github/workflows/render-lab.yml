@@ -1,0 +1,82 @@
+name: render-lab
+# Dispatch only. This repo is public, so the app sends its private values sealed inside "payload";
+# nothing is uploaded as a downloadable file and no transcript or customer text is printed to the logs.
+on:
+  workflow_dispatch:
+    inputs:
+      composition:
+        description: "Reel, BoardReel, StudioReel, SceneReel, SlideshowReel or CanvasReel"
+        required: false
+        default: "Reel"
+      payload:
+        description: "Sealed job data (set by the app)"
+        required: false
+        default: ""
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: render-lab
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: render-lab/package-lock.json
+      - name: Install ffmpeg (retries; the render needs ffprobe for the quality gate)
+        working-directory: .
+        run: |
+          for i in 1 2 3 4; do
+            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg && break
+            echo "apt attempt $i failed, retrying"; sleep $((i * 6))
+          done
+          ffprobe -version | head -1
+      - run: npm ci --no-audit --no-fund
+      - name: Read the sealed job data
+        env:
+          PAYLOAD: ${{ github.event.inputs.payload }}
+          RENDER_KEY: ${{ secrets.RENDER_KEY }}
+        run: node scripts/decrypt-inputs.mjs
+      - name: Fetch props
+        run: |
+          if [ -n "$PROPS_URL" ]; then curl -fsS "$PROPS_URL" -o props.json 2>/dev/null || { echo "Could not fetch the reel data"; exit 1; }; fi
+      - name: Key the presenter (green screen to transparent)
+        run: |
+          if [ -f props.json ]; then node scripts/key-presenter.mjs props.json; fi
+      - name: Render the reel
+        env:
+          COMP: ${{ github.event.inputs.composition }}
+        run: |
+          case "$COMP" in Reel|BoardReel|StudioReel|SceneReel|SlideshowReel|CanvasReel) ;; "") COMP=StudioDemo ;; *) echo "Unknown composition"; exit 1 ;; esac
+          START=$(date +%s)
+          if [ -f props.json ]; then PROPS="--props=props.json"; else PROPS=""; fi
+          npx remotion render src/index.ts "$COMP" out/reel.mp4 --concurrency=2 $PROPS
+          echo "render seconds: $(( $(date +%s) - START ))"
+      - name: Listen to the reel (loudness, dead air; the details stay out of the log)
+        # A picture-plus-music video has no voice to check.
+        if: ${{ github.event.inputs.composition != 'SlideshowReel' }}
+        continue-on-error: true
+        run: |
+          pip install -q sherpa-onnx numpy >/dev/null 2>&1
+          mkdir -p /tmp/asr && curl -fsSL -o /tmp/asr/w.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2 && tar xjf /tmp/asr/w.tar.bz2 -C /tmp/asr
+          PROPS=""; [ -f props.json ] && PROPS="props.json"
+          WHISPER_DIR=/tmp/asr/sherpa-onnx-whisper-tiny python3 scripts/audio-check.py out/reel.mp4 out/audio auto $PROPS >/tmp/audio.log 2>&1
+          python3 -c "import json;print(*json.load(open('out/audio/verdict.txt'))['verdict'],sep=chr(10))" 2>/dev/null || true
+      - name: Quality gate (length, sound, black or blank frames)
+        run: |
+          if [ -n "$UPLOAD_TOKEN" ]; then
+            PROPS=""; [ -f props.json ] && PROPS="props.json"
+            node scripts/qa-gate.mjs out/reel.mp4 $PROPS
+          fi
+      - name: Upload to the app
+        run: |
+          if [ -n "$QA_TOKEN" ]; then
+            DUR=$(ffprobe -v error -show_entries format=duration -of csv=p=0 out/reel.mp4)
+            ffmpeg -v error -y -i out/reel.mp4 -vf "fps=8/$DUR,scale=270:-1,tile=4x2" -frames:v 1 -q:v 3 out/qa-sheet.jpg
+          fi
+          node scripts/upload.mjs

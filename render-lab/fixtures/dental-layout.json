@@ -1,0 +1,100 @@
+{
+  "width": 1080,
+  "height": 1920,
+  "fps": 24,
+  "durationSec": 25,
+  "brand": {
+    "name": "Apple Dental",
+    "primary": "#153841",
+    "accent": "#106561",
+    "onAccent": "#ffffff",
+    "logoUrl": null,
+    "industry": "Dental clinic"
+  },
+  "presenter": null,
+  "scenes": [
+    {
+      "at": 0,
+      "end": 4,
+      "title": "Braces consultation",
+      "presenter": "hidden",
+      "bg": "bright",
+      "cards": [],
+      "piece": {
+        "kind": "editorial",
+        "headline": "Three questions to bring",
+        "kicker": "Consultation notes",
+        "motif": "spotlight",
+        "mood": "clinical",
+        "layout": "left"
+      }
+    },
+    {
+      "at": 4,
+      "end": 9,
+      "title": "What would change?",
+      "presenter": "hidden",
+      "bg": "bright",
+      "cards": [],
+      "piece": {
+        "kind": "editorial",
+        "headline": "How would my teeth meet?",
+        "kicker": "Consultation notes",
+        "motif": "orbit",
+        "mood": "clinical",
+        "layout": "center"
+      }
+    },
+    {
+      "at": 9,
+      "end": 14,
+      "title": "What are my options?",
+      "presenter": "hidden",
+      "bg": "bright",
+      "cards": [],
+      "piece": {
+        "kind": "editorial",
+        "headline": "Which fit my case?",
+        "kicker": "Consultation notes",
+        "motif": "ribbon",
+        "mood": "clinical",
+        "layout": "right"
+      }
+    },
+    {
+      "at": 14,
+      "end": 20,
+      "title": "What would it cost?",
+      "presenter": "hidden",
+      "bg": "bright",
+      "cards": [],
+      "piece": {
+        "kind": "editorial",
+        "headline": "Are retainers included?",
+        "kicker": "Consultation notes",
+        "motif": "layers",
+        "mood": "clinical",
+        "layout": "left"
+      }
+    },
+    {
+      "at": 20,
+      "end": 25,
+      "title": "Apple Dental",
+      "presenter": "hidden",
+      "bg": "bright",
+      "cards": [
+        {
+          "slot": "mid",
+          "at": 20.6,
+          "card": {
+            "kind": "pill",
+            "text": "Save these questions",
+            "tone": "accent"
+          }
+        }
+      ]
+    }
+  ],
+  "captions": false
+}
