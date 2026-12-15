@@ -3,6 +3,7 @@ import {CanvasPost, postDuration} from './canvas/CanvasPost';
 import {samplePost} from './canvas/sample';
 import {detectBeats} from './canvas/beats';
 import {sampleCanvas, sampleCanvasVoiced} from './canvas/sample';
+import {Authored} from './authored/entry';
 import React from "react";
 import { Composition } from "remotion";
 import { Board, timings } from "./Board";
@@ -121,5 +122,6 @@ export const Root: React.FC = () => (
         return {durationInFrames: canvasDuration(props.spec), props: {...props, spec: {...props.spec, ...(beats ? {beats} : {})}}};
       }}
     />
+    <Authored />
   </>
 );

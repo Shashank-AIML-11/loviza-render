@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       composition:
-        description: "Reel, BoardReel, StudioReel, SceneReel, SlideshowReel or CanvasReel"
+        description: "Reel, BoardReel, StudioReel, SceneReel, SlideshowReel, CanvasReel, AuthoredReel or AuthoredStill"
         required: false
         default: "Reel"
       payload:
@@ -45,21 +45,48 @@ jobs:
       - name: Fetch props
         run: |
           if [ -n "$PROPS_URL" ]; then curl -fsS "$PROPS_URL" -o props.json 2>/dev/null || { echo "Could not fetch the reel data"; exit 1; }; fi
-      - name: Key the presenter (green screen to transparent)
-        run: |
-          if [ -f props.json ]; then node scripts/key-presenter.mjs props.json; fi
-      - name: Render the reel
+      # These jobs bring their own drawing code. Its messages can quote a customer's text, so they go to a file and never to this log.
+      - name: Prepare a job with its own drawing code
+        id: own
         env:
           COMP: ${{ github.event.inputs.composition }}
         run: |
-          case "$COMP" in Reel|BoardReel|StudioReel|SceneReel|SlideshowReel|CanvasReel) ;; "") COMP=StudioDemo ;; *) echo "Unknown composition"; exit 1 ;; esac
+          echo "draw=yes" >> "$GITHUB_OUTPUT"
+          case "$COMP" in AuthoredReel|AuthoredStill) ;; *) exit 0 ;; esac
+          [ -f props.json ] || { echo "No job data"; exit 1; }
+          node scripts/open-authored.mjs props.json >/tmp/own.log 2>&1 || { echo "Could not open the job"; exit 1; }
+          if [ "$COMP" = AuthoredStill ]; then
+            echo "draw=no" >> "$GITHUB_OUTPUT"
+            node scripts/stills-authored.mjs props.json >/tmp/own.log 2>&1 && echo "Pictures job finished" || { echo "Pictures job stopped"; exit 1; }
+            exit 0
+          fi
+          node scripts/prepare-authored.mjs props.json >/tmp/own.log 2>&1 || { echo "Could not prepare the drawing code"; exit 1; }
+          CODE=0; node scripts/preflight-authored.mjs props.json >/tmp/own.log 2>&1 || CODE=$?
+          if [ "$CODE" = 1 ]; then
+            node scripts/report-authored.mjs props.json >/tmp/own.log 2>&1 || true
+            echo "Frame check asked for changes; sent back to the app"; echo "draw=no" >> "$GITHUB_OUTPUT"
+          elif [ "$CODE" != 0 ]; then echo "The frame check could not run"; exit 1; else echo "Frame check passed"; fi
+      - name: Key the presenter (green screen to transparent)
+        if: ${{ steps.own.outputs.draw == 'yes' }}
+        run: |
+          if [ -f props.json ]; then node scripts/key-presenter.mjs props.json; fi
+      - name: Render the reel
+        if: ${{ steps.own.outputs.draw == 'yes' }}
+        env:
+          COMP: ${{ github.event.inputs.composition }}
+        run: |
+          case "$COMP" in Reel|BoardReel|StudioReel|SceneReel|SlideshowReel|CanvasReel|AuthoredReel) ;; "") COMP=StudioDemo ;; *) echo "Unknown composition"; exit 1 ;; esac
           START=$(date +%s)
           if [ -f props.json ]; then PROPS="--props=props.json"; else PROPS=""; fi
-          npx remotion render src/index.ts "$COMP" out/reel.mp4 --concurrency=2 $PROPS
+          if [ "$COMP" = AuthoredReel ]; then
+            npx remotion render src/index.ts "$COMP" out/reel.mp4 --concurrency=2 $PROPS >/tmp/render.log 2>&1 || { echo "Render failed"; exit 1; }
+          else
+            npx remotion render src/index.ts "$COMP" out/reel.mp4 --concurrency=2 $PROPS
+          fi
           echo "render seconds: $(( $(date +%s) - START ))"
       - name: Listen to the reel (loudness, dead air; the details stay out of the log)
         # A picture-plus-music video has no voice to check.
-        if: ${{ github.event.inputs.composition != 'SlideshowReel' }}
+        if: ${{ steps.own.outputs.draw == 'yes' && github.event.inputs.composition != 'SlideshowReel' }}
         continue-on-error: true
         run: |
           pip install -q sherpa-onnx numpy >/dev/null 2>&1
@@ -68,12 +95,20 @@ jobs:
           WHISPER_DIR=/tmp/asr/sherpa-onnx-whisper-tiny python3 scripts/audio-check.py out/reel.mp4 out/audio auto $PROPS >/tmp/audio.log 2>&1
           python3 -c "import json;print(*json.load(open('out/audio/verdict.txt'))['verdict'],sep=chr(10))" 2>/dev/null || true
       - name: Quality gate (length, sound, black or blank frames)
+        if: ${{ steps.own.outputs.draw == 'yes' }}
+        env:
+          COMP: ${{ github.event.inputs.composition }}
         run: |
           if [ -n "$UPLOAD_TOKEN" ]; then
             PROPS=""; [ -f props.json ] && PROPS="props.json"
-            node scripts/qa-gate.mjs out/reel.mp4 $PROPS
+            if [ "$COMP" = AuthoredReel ]; then
+              node scripts/qa-gate.mjs out/reel.mp4 $PROPS >/tmp/qa.log 2>&1 || { node scripts/report-authored.mjs props.json >/tmp/own.log 2>&1 || true; echo "Quality gate asked for changes"; exit 1; }
+            else
+              node scripts/qa-gate.mjs out/reel.mp4 $PROPS
+            fi
           fi
       - name: Upload to the app
+        if: ${{ steps.own.outputs.draw == 'yes' }}
         run: |
           if [ -n "$QA_TOKEN" ]; then
             DUR=$(ffprobe -v error -show_entries format=duration -of csv=p=0 out/reel.mp4)
