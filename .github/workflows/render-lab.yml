@@ -28,15 +28,26 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: render-lab/package-lock.json
-      - name: Install ffmpeg (retries; the render needs ffprobe for the quality gate)
-        working-directory: .
+      - name: Set up the tools side by side (ffmpeg with retries, packages, browser)
+        env:
+          COMP: ${{ github.event.inputs.composition }}
         run: |
-          for i in 1 2 3 4; do
-            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg && break
-            echo "apt attempt $i failed, retrying"; sleep $((i * 6))
-          done
+          (
+            sudo apt-get install -y -qq --no-install-recommends ffmpeg >/tmp/apt.log 2>&1 && exit 0
+            for i in 1 2 3 4; do
+              sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg && exit 0
+              echo "apt attempt $i failed, retrying"; sleep $((i * 6))
+            done
+            exit 1
+          ) & APT=$!
+          case "$COMP" in AuthoredStill|SlideshowReel) ;; *)
+            mkdir -p /tmp/asr
+            nohup sh -c 'curl -fsSL -o /tmp/asr/w.part https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2 && mv /tmp/asr/w.part /tmp/asr/w.tar.bz2' >/dev/null 2>&1 &
+          esac
+          npm ci --no-audit --no-fund --prefer-offline
+          npx remotion browser ensure >/dev/null 2>&1 || true
+          wait $APT
           ffprobe -version | head -1
-      - run: npm ci --no-audit --no-fund
       - name: Read the sealed job data
         env:
           PAYLOAD: ${{ github.event.inputs.payload }}
@@ -90,7 +101,7 @@ jobs:
         continue-on-error: true
         run: |
           pip install -q sherpa-onnx numpy >/dev/null 2>&1
-          mkdir -p /tmp/asr && curl -fsSL -o /tmp/asr/w.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2 && tar xjf /tmp/asr/w.tar.bz2 -C /tmp/asr
+          mkdir -p /tmp/asr; [ -f /tmp/asr/w.tar.bz2 ] || curl -fsSL -o /tmp/asr/w.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2; tar xjf /tmp/asr/w.tar.bz2 -C /tmp/asr
           PROPS=""; [ -f props.json ] && PROPS="props.json"
           WHISPER_DIR=/tmp/asr/sherpa-onnx-whisper-tiny python3 scripts/audio-check.py out/reel.mp4 out/audio auto $PROPS >/tmp/audio.log 2>&1
           python3 -c "import json;print(*json.load(open('out/audio/verdict.txt'))['verdict'],sep=chr(10))" 2>/dev/null || true
