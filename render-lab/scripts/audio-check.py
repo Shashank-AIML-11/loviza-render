@@ -36,7 +36,7 @@ with wave.open(wav) as w:
     x = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
 sr = 16000
 
-# 4. band energy per second: voice band (300-3400 Hz) vs low (below 250 Hz, music bass / sfx thump) vs high (above 5 kHz)
+# 4. band energy per second: voice band (150-3400 Hz) vs low (below 80 Hz, music bass / sfx thump) vs high (above 5 kHz)
 def band(sig, lo, hi):
     f = np.fft.rfftfreq(len(sig), 1 / sr); s = np.abs(np.fft.rfft(sig)) ** 2
     return float(s[(f >= lo) & (f < hi)].sum() + 1e-12)
@@ -44,7 +44,8 @@ timeline = []
 for s0 in range(0, int(len(x) / sr)):
     seg = x[s0 * sr:(s0 + 1) * sr]
     if len(seg) < sr: break
-    v, l, h = band(seg, 300, 3400), band(seg, 40, 250), band(seg, 5000, 8000)
+    # A man's voice itself sounds at 85 to 180 Hz: only what lies below any voice is music or thump.
+    v, l, h = band(seg, 150, 3400), band(seg, 30, 80), band(seg, 5000, 8000)
     rms = float(np.sqrt((seg ** 2).mean()) + 1e-9)
     timeline.append({"s": s0, "dB": round(20 * np.log10(rms), 1), "voice_vs_bass_dB": round(10 * np.log10(v / l), 1)})
 
