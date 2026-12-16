@@ -115,3 +115,6 @@ jobs:
             ffmpeg -v error -y -i out/reel.mp4 -vf "fps=8/$DUR,scale=270:-1,tile=4x2" -frames:v 1 -q:v 3 out/qa-sheet.jpg
           fi
           node scripts/upload.mjs
+      - name: Tell the app when a job with its own drawing code did not finish
+        if: ${{ failure() && startsWith(github.event.inputs.composition, 'Authored') }}
+        run: node scripts/report-failure.mjs props.json

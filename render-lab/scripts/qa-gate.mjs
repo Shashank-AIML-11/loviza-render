@@ -163,7 +163,9 @@ if (duration >= 6 && video) {
         (100 * tone).toFixed(1) +
         "%",
     );
-    if (area < 0.15 && tone < 0.065)
+    // A post's own picture with music is one picture on purpose.
+    const onePicture = Array.isArray(props?.images) && props.images.length === 1 && Number(props.secondsPerSlide) > 0;
+    if (area < 0.15 && tone < 0.065 && !onePicture)
       problems.push("static composition: replace poster with distinct visual beats");
   }
 }
