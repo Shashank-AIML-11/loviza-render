@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       composition:
-        description: "Reel, BoardReel, StudioReel, SceneReel, SlideshowReel, CanvasReel, AuthoredReel or AuthoredStill"
+        description: "Reel, BoardReel, StudioReel, SceneReel, SlideshowReel, CanvasReel, AuthoredReel, AuthoredStill or Timing"
         required: false
         default: "Reel"
       payload:
@@ -40,7 +40,7 @@ jobs:
             done
             exit 1
           ) & APT=$!
-          case "$COMP" in AuthoredStill|SlideshowReel) ;; *)
+          case "$COMP" in AuthoredStill|SlideshowReel|Timing) ;; *)
             mkdir -p /tmp/asr
             nohup sh -c 'curl -fsSL -o /tmp/asr/w.part https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2 && mv /tmp/asr/w.part /tmp/asr/w.tar.bz2' >/dev/null 2>&1 &
           esac
@@ -63,9 +63,14 @@ jobs:
           COMP: ${{ github.event.inputs.composition }}
         run: |
           echo "draw=yes" >> "$GITHUB_OUTPUT"
-          case "$COMP" in AuthoredReel|AuthoredStill) ;; *) exit 0 ;; esac
+          case "$COMP" in AuthoredReel|AuthoredStill|Timing) ;; *) exit 0 ;; esac
           [ -f props.json ] || { echo "No job data"; exit 1; }
           node scripts/open-authored.mjs props.json >/tmp/own.log 2>&1 || { echo "Could not open the job"; exit 1; }
+          if [ "$COMP" = Timing ]; then
+            echo "draw=no" >> "$GITHUB_OUTPUT"
+            node scripts/timing-authored.mjs props.json >/tmp/own.log 2>&1 && echo "Timing job finished" || { echo "Timing job stopped"; exit 1; }
+            exit 0
+          fi
           if [ "$COMP" = AuthoredStill ]; then
             echo "draw=no" >> "$GITHUB_OUTPUT"
             node scripts/stills-authored.mjs props.json >/tmp/own.log 2>&1 && echo "Pictures job finished" || { echo "Pictures job stopped"; exit 1; }
@@ -91,6 +96,8 @@ jobs:
           if [ -f props.json ]; then PROPS="--props=props.json"; else PROPS=""; fi
           if [ "$COMP" = AuthoredReel ]; then
             npx remotion render src/index.ts "$COMP" out/reel.mp4 --concurrency=2 $PROPS >/tmp/render.log 2>&1 || { echo "Render failed"; exit 1; }
+            # Broadcast loudness for social (-16 LUFS, peaks under -2 dB); a reel whose sound cannot be mastered keeps its mix.
+            if [ -f scripts/master-authored.mjs ]; then node scripts/master-authored.mjs out/reel.mp4 >/tmp/master.log 2>&1 && echo "Sound mastered" || echo "Sound mastering skipped"; fi
           else
             npx remotion render src/index.ts "$COMP" out/reel.mp4 --concurrency=2 $PROPS
           fi
